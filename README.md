@@ -126,9 +126,10 @@ The flake also has modules that do the per-user steps below, both as
   shell on activation (`programs.omapin.enablePlugin`).
 - `nixosModules.default`: installs the package, points
   `programs.gnupg.agent.pinentryPackage` at it (with
-  `programs.gnupg.agent.enable`), and links the plugin for every user
-  (`systemd.user.tmpfiles`). Enable the plugin in the shell yourself, or
-  with the Home Manager module.
+  `programs.gnupg.agent.enable`), and links the plugin for every user (a
+  systemd user service, at every login; a folder of your own already
+  there, or a link elsewhere, stays as it is). Enable the plugin in the
+  shell yourself, or with the Home Manager module.
 
 ```nix
 {
