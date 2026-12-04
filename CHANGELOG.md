@@ -8,6 +8,15 @@ were never tagged.
 
 ## [Unreleased]
 
+### Fixed
+- The NixOS module no longer replaces what is already at
+  `~/.config/omarchy/plugins/<id>`. Its `L+` tmpfiles rule removed an
+  existing checkout, with any local files or edits, to put its link there.
+  A systemd user service now makes the link at login only where nothing is,
+  or moves a link into the Nix store it made for an older package; a real
+  folder, or a link elsewhere, stays. Found in the Omarchy plugin
+  marketplace's review.
+
 ## [0.4.3] - 2026-11-12
 
 ### Security
