@@ -1,0 +1,7 @@
+OPTION allow-external-password-cache
+OPTION default-pwmngr=_Save
+SETKEYINFO n/0123456789ABCDEF
+GETPIN
+CLEARPASSPHRASE n/0123456789ABCDEF
+BYE
+ÿ{"result":"ok","pin":"1%202","save":true}

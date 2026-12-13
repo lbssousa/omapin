@@ -12,7 +12,7 @@ import "FieldEditor.js" as FieldEditor
 Item {
   id: root
 
-  signal finished(string result, string pin)
+  signal finished(string result, string pin, bool save)
 
   property string mode: "getpin"
   property string title: ""
@@ -25,6 +25,10 @@ Item {
   property string repeatPrompt: ""
   property string repeatError: ""
   property int timeout: 0
+  // Label of the option to save the passphrase in the keyring; "" when
+  // gpg-agent doesn't allow it. Off for every prompt: saving is asked for.
+  property string saveLabel: ""
+  property bool saveChecked: false
 
   property bool shown: false
   property bool closing: false
@@ -60,6 +64,7 @@ Item {
     repeatError = String(req.repeatError || "")
     // Capped at one day, like the client does: Timer.interval is an int.
     timeout = Math.min(86400, Math.max(0, Math.floor(Number(req.timeout) || 0)))
+    saveLabel = String(req.save || "")
     localError = ""
     clearInputs()
     shown = true
@@ -84,6 +89,16 @@ Item {
   function clearInputs() {
     pinField.input.text = ""
     repeatField.input.text = ""
+    saveChecked = false
+  }
+
+  // Tab and Shift+Tab, among the fields and the save option.
+  function moveFocus(step) {
+    var stops = [pinField.input]
+    if (repeatField.visible) stops.push(repeatField.input)
+    if (saveRow.visible) stops.push(saveRow)
+    var at = stops.findIndex(function(item) { return item.activeFocus })
+    stops[(at + step + stops.length) % stops.length].forceActiveFocus()
   }
 
   function respond(result) {
@@ -98,8 +113,9 @@ Item {
       }
       pin = pinField.input.text
     }
+    var save = result === "ok" && wantsPin && saveLabel.length > 0 && saveChecked
     close()
-    finished(result, pin)
+    finished(result, pin, save)
   }
 
   function refocus() {
@@ -198,6 +214,11 @@ Item {
           Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Escape) {
               root.respond("cancel")
+              event.accepted = true
+              return
+            }
+            if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+              root.moveFocus(event.key === Qt.Key_Tab ? 1 : -1)
               event.accepted = true
               return
             }
@@ -348,6 +369,57 @@ Item {
           visible: root.wantsPin && root.repeatPrompt.length > 0
           placeholder: root.repeatPrompt
           onAccepted: root.respond("ok")
+        }
+
+        Item {
+          id: saveRow
+          visible: root.wantsPin && root.saveLabel.length > 0
+          width: parent.width
+          height: Math.max(saveSwitch.implicitHeight, saveText.implicitHeight)
+
+          Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Escape) root.respond("cancel")
+            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.respond("ok")
+            else if (event.key === Qt.Key_Space) root.saveChecked = !root.saveChecked
+            else if (event.key === Qt.Key_Tab) root.moveFocus(1)
+            else if (event.key === Qt.Key_Backtab) root.moveFocus(-1)
+            else return
+            event.accepted = true
+          }
+
+          Text {
+            id: saveText
+            anchors.left: parent.left
+            anchors.right: saveSwitch.left
+            anchors.rightMargin: Style.spacing.controlGap
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: root.saveLabel
+            wrapMode: Text.Wrap
+            color: root.foreground
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+          }
+
+          // The row owns the click and the keys; the ring shows its focus.
+          ToggleSwitch {
+            id: saveSwitch
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            interactive: false
+            cursorRing: true
+            hasCursor: saveRow.activeFocus
+            checked: root.saveChecked
+            foreground: root.foreground
+            accent: root.accent
+          }
+
+          // Leaves the focus where it is, so typing can go on.
+          MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.saveChecked = !root.saveChecked
+          }
         }
 
         Row {

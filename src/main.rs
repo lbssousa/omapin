@@ -6,6 +6,7 @@ use std::io;
 use std::os::fd::AsFd;
 use std::process;
 
+use omapin::keyring::Keyring;
 use omapin::shell::{self, Dialog};
 use omapin::{fallback, secret, session};
 
@@ -18,13 +19,15 @@ fn main() {
         process::exit(1);
     };
 
+    secret::forbid_child_core_dumps();
+
     // Responses go straight to fd 1 through an unbuffered File: std's
     // stdout buffer would keep the last "D <pin>" line around unwiped.
     let stdout = io::stdout().as_fd().try_clone_to_owned().map(File::from);
     let Ok(stdout) = stdout else {
         process::exit(1);
     };
-    if session::serve(dialog, io::stdin().lock(), stdout).is_err() {
+    if session::serve(dialog, Keyring::from_env(), io::stdin().lock(), stdout).is_err() {
         process::exit(1);
     }
 }

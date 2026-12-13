@@ -63,8 +63,12 @@ or dependencies, and must pass too.
 - **Untrusted text:** text that reaches the dialog goes through
   `assuan::sanitize_display` and is rendered as `Text.PlainText`. Text that
   goes back to gpg-agent goes through `assuan::Writer`.
-- **Protocol:** changes to the binary ↔ plugin protocol bump
-  `request::PROTOCOL_VERSION` and the plugin's `protocolVersion` together.
+- **Protocol:** changes to the binary ↔ plugin protocol that one half could
+  misread bump `request::PROTOCOL_VERSION` and the plugin's
+  `protocolVersion` together. An optional field that the other half can
+  safely ignore doesn't: the two halves are updated separately, and a bump
+  stops GnuPG from asking until both are.
+- **Keyring:** tests never touch the user's. They set `OMAPIN_SECRET_TOOL`.
 
 ## Releases
 

@@ -15,6 +15,7 @@ use std::sync::Once;
 
 use libfuzzer_sys::fuzz_target;
 use omapin::assuan::MAX_RESPONSE_LINE;
+use omapin::keyring::Keyring;
 use omapin::session;
 use omapin::shell::Dialog;
 
@@ -56,7 +57,7 @@ fuzz_target!(|input: &[u8]| {
     theirs.shutdown(Shutdown::Write).unwrap();
 
     let mut out = Vec::new();
-    session::serve(Dialog::new(ours), script, &mut out).unwrap();
+    session::serve(Dialog::new(ours), Keyring::disabled(), script, &mut out).unwrap();
 
     // What gpg-agent got: complete lines, each a valid response kind, within
     // Assuan's line limit, with no raw control characters.

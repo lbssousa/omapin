@@ -5,6 +5,7 @@ use zeroize::Zeroizing;
 // gpg-error codes with GPG_ERR_SOURCE_PINENTRY (5 << 24), as sent by the
 // upstream pinentry programs.
 const SOURCE_PINENTRY: u32 = 5 << 24;
+pub const ERR_GENERAL: u32 = SOURCE_PINENTRY | 1;
 pub const ERR_CANCELED: u32 = SOURCE_PINENTRY | 99;
 pub const ERR_NOT_CONFIRMED: u32 = SOURCE_PINENTRY | 114;
 pub const ERR_TIMEOUT: u32 = SOURCE_PINENTRY | 62;

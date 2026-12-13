@@ -5,6 +5,7 @@
   rustPlatform,
   pinentry-gnome3,
   pinentry-curses,
+  libsecret,
 }:
 let
   cargoToml = (lib.importTOML ../Cargo.toml).package;
@@ -29,12 +30,14 @@ rustPlatform.buildRustPackage {
 
   cargoLock.lockFile = ../Cargo.lock;
 
-  # The fallback pinentries are looked up at /usr/bin, which Nix doesn't
+  # The fallback pinentries and secret-tool are looked up at /usr/bin, which Nix doesn't
   # have.
   postPatch = ''
     substituteInPlace src/fallback.rs \
       --replace-fail /usr/bin/pinentry-gnome3 ${lib.getExe' pinentry-gnome3 "pinentry-gnome3"} \
       --replace-fail /usr/bin/pinentry-curses ${lib.getExe' pinentry-curses "pinentry-curses"}
+    substituteInPlace src/keyring.rs \
+      --replace-fail /usr/bin/secret-tool ${lib.getExe' libsecret "secret-tool"}
   '';
 
   postInstall = ''

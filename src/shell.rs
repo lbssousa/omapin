@@ -49,12 +49,16 @@ struct RawResponse<'a> {
     #[serde(borrow)]
     pin: Option<&'a str>,
     message: Option<String>,
+    #[serde(default)]
+    save: bool,
 }
 
 pub struct Response {
     pub result: String,
     pub pin: Option<Zeroizing<Vec<u8>>>,
     pub message: Option<String>,
+    /// The user asked to save the passphrase in the keyring.
+    pub save: bool,
 }
 
 /// Connection to the dialog plugin. The plugin answers one request per
@@ -137,6 +141,7 @@ pub fn read_response(stream: &mut impl Read) -> io::Result<Response> {
         result: raw.result.to_string(),
         pin,
         message: raw.message,
+        save: raw.save,
     })
 }
 
