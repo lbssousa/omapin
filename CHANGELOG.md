@@ -8,6 +8,15 @@ were never tagged.
 
 ## [Unreleased]
 
+### Fixed
+- The NixOS module's link service no longer loses a race with whoever changes
+  `~/.config/omarchy/plugins/<id>` at the same moment. It doesn't make its
+  link inside a folder that just appeared there, and it moves its link with an
+  atomic swap, putting back what it finds if that isn't its link. Where `mv`
+  or the file system can't swap (coreutils before 9.5, some network file
+  systems), the link stays as it is. Found in the Omarchy plugin
+  marketplace's review.
+
 ## [0.5.0] - 2026-12-13
 
 ### Added
