@@ -9,6 +9,9 @@ were never tagged.
 ## [Unreleased]
 
 ### Fixed
+- The theme's colours are read as `Commons.Color`, as Omarchy's own plugins
+  do since Qt 6.12, whose own `Color` can hide the shell's. The dialog came up
+  black in `just dev`.
 - The NixOS module no longer replaces what is already at
   `~/.config/omarchy/plugins/<id>`. Its `L+` tmpfiles rule removed an
   existing checkout, with any local files or edits, to put its link there.
