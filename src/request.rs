@@ -24,6 +24,13 @@ pub struct State {
     pub repeat: String,
     pub repeat_error: String,
     pub timeout: u64,
+    /// The key the next passphrase is for, as gpg-agent names it. None when
+    /// the passphrase may not be saved (smartcard PINs, for one).
+    pub keyinfo: Option<String>,
+    /// gpg-agent lets passphrases be kept in the keyring.
+    pub allow_keyring: bool,
+    /// gpg-agent's translated label for saving the passphrase.
+    pub save_label: String,
 }
 
 #[derive(Serialize)]
@@ -51,6 +58,24 @@ pub struct Request<'a> {
     repeat_error: &'a str,
     #[serde(skip_serializing_if = "is_zero")]
     timeout: u64,
+    /// Label of the option to save the passphrase; offered when present.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    save: &'a str,
+}
+
+/// Longest SETKEYINFO taken. A key's is 42 bytes; the ones callers make up
+/// for themselves (gpg -c, GET_PASSPHRASE) are short too.
+const MAX_KEYINFO: usize = 200;
+
+/// Checks gpg-agent's "n/KEYGRIP" (or "s/", "u/"). It becomes an argument and
+/// an attribute, so anything odd just means the passphrase can't be saved.
+pub fn parse_keyinfo(arg: &[u8]) -> Option<String> {
+    let arg = std::str::from_utf8(arg).ok()?.trim();
+    let id = ["n/", "s/", "u/"]
+        .iter()
+        .find_map(|p| arg.strip_prefix(p))?;
+    (!id.is_empty() && arg.len() <= MAX_KEYINFO && arg.bytes().all(|b| b.is_ascii_graphic()))
+        .then(|| arg.to_string())
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -92,9 +117,40 @@ impl State {
                     .map_err(|_| "invalid timeout")?;
                 self.timeout = secs.min(MAX_TIMEOUT_SECS);
             }
+            "SETKEYINFO" => self.keyinfo = parse_keyinfo(arg),
+            "OPTION" => self.apply_option(arg),
             _ => return Ok(false),
         }
         Ok(true)
+    }
+
+    /// Options this dialog has no use for are accepted and ignored.
+    fn apply_option(&mut self, arg: &[u8]) {
+        let arg = String::from_utf8_lossy(arg);
+        let arg = arg.trim();
+        let arg = arg.strip_prefix("--").unwrap_or(arg);
+        let (name, value) = arg
+            .split_once(|c: char| c == '=' || c.is_whitespace())
+            .unwrap_or((arg, ""));
+        match name {
+            "allow-external-password-cache" => self.allow_keyring = true,
+            "default-pwmngr" => self.save_label = strip_mnemonic(&sanitize_display(value.trim())),
+            _ => {}
+        }
+    }
+
+    /// RESET: forgets the texts and the key, but not the options.
+    pub fn reset(&mut self) {
+        *self = Self {
+            allow_keyring: self.allow_keyring,
+            save_label: std::mem::take(&mut self.save_label),
+            ..Self::default()
+        };
+    }
+
+    /// The key whose passphrase may be read from and saved in the keyring.
+    pub fn keyring_key(&self) -> Option<&str> {
+        self.keyinfo.as_deref().filter(|_| self.allow_keyring)
     }
 
     pub fn request(&self, kind: Kind) -> Request<'_> {
@@ -120,6 +176,19 @@ impl State {
             repeat: if getpin { repeat } else { "" },
             repeat_error: if getpin { &self.repeat_error } else { "" },
             timeout: self.timeout,
+            save: "",
+        }
+    }
+
+    /// Like `request(Kind::GetPin)`, also offering to save the passphrase.
+    pub fn request_with_save(&self) -> Request<'_> {
+        Request {
+            save: if self.save_label.trim().is_empty() {
+                "Save in password manager"
+            } else {
+                &self.save_label
+            },
+            ..self.request(Kind::GetPin)
         }
     }
 
@@ -223,6 +292,57 @@ mod tests {
             s.timeout, MAX_TIMEOUT_SECS,
             "a rejected value keeps the old one"
         );
+    }
+
+    #[test]
+    fn keyring_needs_the_option_and_a_key() {
+        let mut s = State::default();
+        s.apply("SETKEYINFO", b"n/ABCDEF").unwrap();
+        assert_eq!(s.keyring_key(), None, "gpg-agent didn't allow it");
+        s.apply("OPTION", b"allow-external-password-cache").unwrap();
+        assert_eq!(s.keyring_key(), Some("n/ABCDEF"));
+        s.reset();
+        assert_eq!(s.keyring_key(), None, "RESET forgets the key");
+        s.apply("SETKEYINFO", b"u/S0123 ").unwrap();
+        assert_eq!(s.keyring_key(), Some("u/S0123"), "but not the option");
+        s.apply("SETKEYINFO", b"--clear").unwrap();
+        assert_eq!(s.keyring_key(), None);
+    }
+
+    #[test]
+    fn rejects_odd_keyinfo() {
+        let long = format!("n/{}", "A".repeat(MAX_KEYINFO));
+        for bad in [
+            "",
+            "n/",
+            "x/ABC",
+            "ABC",
+            "--label=x",
+            "n/A B",
+            "n/A\tB",
+            "n/é",
+            &long,
+        ] {
+            assert_eq!(parse_keyinfo(bad.as_bytes()), None, "{bad:?}");
+        }
+        assert_eq!(parse_keyinfo(b"n/\xFF"), None);
+    }
+
+    #[test]
+    fn save_label_comes_from_gpg_agent() {
+        let mut s = State::default();
+        let label =
+            |s: &State| serde_json::to_value(s.request_with_save()).unwrap()["save"].clone();
+        assert_eq!(label(&s), "Save in password manager");
+        s.apply(
+            "OPTION",
+            "default-pwmngr=_Salvar\u{202E} no chaveiro".as_bytes(),
+        )
+        .unwrap();
+        s.apply("OPTION", b"ttyname /dev/pts/1").unwrap();
+        s.apply("OPTION", b"grab").unwrap();
+        assert_eq!(label(&s), "Salvar no chaveiro");
+        assert!(json(&s, Kind::GetPin).get("save").is_none());
     }
 
     #[test]

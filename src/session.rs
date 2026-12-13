@@ -4,16 +4,33 @@
 use std::io::{self, BufRead, Write};
 use std::process;
 
+use zeroize::Zeroizing;
+
 use crate::assuan::{
-    ERR_CANCELED, ERR_INV_VALUE, ERR_LINE_TOO_LONG, ERR_NOT_CONFIRMED, ERR_PIN_ENTRY, ERR_TIMEOUT,
-    ERR_UNKNOWN_CMD, LineRead, MAX_LINE, Writer, read_line_limited, split_command,
+    ERR_CANCELED, ERR_GENERAL, ERR_INV_VALUE, ERR_LINE_TOO_LONG, ERR_NOT_CONFIRMED, ERR_PIN_ENTRY,
+    ERR_TIMEOUT, ERR_UNKNOWN_CMD, LineRead, MAX_LINE, Writer, read_line_limited, split_command,
 };
-use crate::request::{Kind, State};
+use crate::keyring::Keyring;
+use crate::request::{Kind, State, parse_keyinfo};
 use crate::shell::Dialog;
+
+/// What a session knows about the keyring.
+struct Saved {
+    keyring: Keyring,
+    // One try: if gpg-agent asks again, the saved passphrase was wrong.
+    looked_up: bool,
+    // The passphrase to save, with its key, once the session ends well.
+    pending: Option<(String, Zeroizing<Vec<u8>>)>,
+}
 
 /// Serves one pinentry session: greets, then answers commands from `input`
 /// on `output` until BYE or end of input.
-pub fn serve(mut dialog: Dialog, mut input: impl BufRead, output: impl Write) -> io::Result<()> {
+pub fn serve(
+    mut dialog: Dialog,
+    keyring: Keyring,
+    mut input: impl BufRead,
+    output: impl Write,
+) -> io::Result<()> {
     let mut w = Writer::new(output);
     w.ok(Some(&format!(
         "Pleased to meet you, process {}",
@@ -21,6 +38,11 @@ pub fn serve(mut dialog: Dialog, mut input: impl BufRead, output: impl Write) ->
     )))?;
 
     let mut state = State::default();
+    let mut saved = Saved {
+        keyring,
+        looked_up: false,
+        pending: None,
+    };
     let mut line = Vec::new();
     loop {
         match read_line_limited(&mut input, &mut line, MAX_LINE)? {
@@ -47,7 +69,7 @@ pub fn serve(mut dialog: Dialog, mut input: impl BufRead, output: impl Write) ->
             Ok(false) => {}
         }
         match cmd.as_str() {
-            "GETPIN" => getpin(&mut dialog, &mut state, &mut w)?,
+            "GETPIN" => getpin(&mut dialog, &mut state, &mut saved, &mut w)?,
             "CONFIRM" => {
                 let one_button = String::from_utf8_lossy(arg).contains("--one-button");
                 let kind = if one_button {
@@ -60,26 +82,64 @@ pub fn serve(mut dialog: Dialog, mut input: impl BufRead, output: impl Write) ->
             "MESSAGE" => confirm(&mut dialog, &mut state, &mut w, Kind::Message)?,
             "GETINFO" => getinfo(&mut w, &String::from_utf8_lossy(arg))?,
             "RESET" => {
-                state = State::default();
+                state.reset();
+                saved.pending = None;
                 w.ok(None)?
             }
+            "CLEARPASSPHRASE" => clear_passphrase(&mut saved.keyring, arg, &mut w)?,
             "BYE" => {
+                // gpg-agent tries a key's passphrase before it says goodbye,
+                // and asks again within the session if it's wrong, so only
+                // the last of its tries can get here wrong (it then clears
+                // it on the next use). It may be gone already: save before
+                // answering.
+                if let Some((key, pin)) = saved.pending.take() {
+                    saved.keyring.store(&key, &pin);
+                }
                 w.ok(Some("closing connection"))?;
                 return Ok(());
             }
-            // Accepted and ignored: options, the key's cache id, quality bar
-            // and passphrase generation (not offered by this dialog).
-            "OPTION" | "SETKEYINFO" | "SETQUALITYBAR" | "SETQUALITYBAR_TT" | "SETGENPIN"
-            | "SETGENPIN_TT" | "SETREPEATOK" | "SETCONSTRAINTS" | "CLEARPASSPHRASE" | "NOP"
-            | "HELP" => w.ok(None)?,
+            // Accepted and ignored: quality bar and passphrase generation (not
+            // offered by this dialog).
+            "SETQUALITYBAR" | "SETQUALITYBAR_TT" | "SETGENPIN" | "SETGENPIN_TT" | "SETREPEATOK"
+            | "SETCONSTRAINTS" | "NOP" | "HELP" => w.ok(None)?,
             _ => w.err(ERR_UNKNOWN_CMD, "Unknown IPC command")?,
         }
     }
 }
 
-fn getpin<W: Write>(dialog: &mut Dialog, state: &mut State, w: &mut Writer<W>) -> io::Result<()> {
+fn getpin<W: Write>(
+    dialog: &mut Dialog,
+    state: &mut State,
+    saved: &mut Saved,
+    w: &mut Writer<W>,
+) -> io::Result<()> {
+    // Being asked again means the last answer wasn't good.
+    saved.pending = None;
     let repeat = !state.repeat.is_empty();
-    let answer = dialog.ask(&state.request(Kind::GetPin), state.timeout);
+    let key = state.keyring_key().map(str::to_string);
+
+    if let Some(key) = &key
+        && !repeat
+        && state.error.is_empty()
+        && !saved.looked_up
+        && saved.keyring.is_enabled()
+    {
+        saved.looked_up = true;
+        if let Some(pin) = saved.keyring.lookup(key) {
+            w.status("PASSWORD_FROM_CACHE")?;
+            w.data(&pin)?;
+            return w.ok(None);
+        }
+    }
+
+    let key = key.filter(|_| saved.keyring.is_enabled());
+    let request = if key.is_some() {
+        state.request_with_save()
+    } else {
+        state.request(Kind::GetPin)
+    };
+    let answer = dialog.ask(&request, state.timeout);
     state.after_prompt();
     let response = match answer {
         Ok(r) => r,
@@ -93,7 +153,13 @@ fn getpin<W: Write>(dialog: &mut Dialog, state: &mut State, w: &mut Writer<W>) -
             if let Some(pin) = response.pin.as_ref().filter(|p| !p.is_empty()) {
                 w.data(pin)?;
             }
-            w.ok(None)
+            w.ok(None)?;
+            if let (true, Some(key), Some(pin)) = (response.save, key, response.pin)
+                && !pin.is_empty()
+            {
+                saved.pending = Some((key, pin));
+            }
+            Ok(())
         }
         "cancel" => w.err(ERR_CANCELED, "Operation cancelled"),
         "timeout" => w.err(ERR_TIMEOUT, "Timeout"),
@@ -102,6 +168,22 @@ fn getpin<W: Write>(dialog: &mut Dialog, state: &mut State, w: &mut Writer<W>) -
             ERR_PIN_ENTRY,
             response.message.as_deref().unwrap_or("Dialog error"),
         ),
+    }
+}
+
+/// CLEARPASSPHRASE: gpg-agent was told to forget a key's passphrase.
+fn clear_passphrase<W: Write>(
+    keyring: &mut Keyring,
+    arg: &[u8],
+    w: &mut Writer<W>,
+) -> io::Result<()> {
+    let Some(key) = parse_keyinfo(arg) else {
+        return w.err(ERR_INV_VALUE, "Invalid key");
+    };
+    match keyring.clear(&key) {
+        Ok(true) => w.ok(None),
+        Ok(false) => w.err(ERR_INV_VALUE, "No saved passphrase"),
+        Err(e) => w.err(ERR_GENERAL, &format!("Keyring error: {e}")),
     }
 }
 

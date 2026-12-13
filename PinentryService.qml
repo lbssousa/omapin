@@ -11,7 +11,10 @@ import Quickshell.Io
 //
 // Protocol v2: the PIN goes back percent-encoded (encodeURIComponent), so
 // the client parses it without JSON unescaping. A client speaking another
-// version is refused rather than handed a PIN it would misread.
+// version is refused rather than handed a PIN it would misread. "save" is
+// optional on both sides: the request's is the label of the option to save the
+// passphrase in the keyring, the response's says the user turned it on. The
+// client does the saving.
 Item {
   id: root
 
@@ -52,7 +55,7 @@ Item {
     dialog.open(req)
   }
 
-  function finish(result, pin) {
+  function finish(result, pin, save) {
     var conn = activeConn
     activeConn = null
     if (!conn) return
@@ -60,6 +63,7 @@ Item {
     if (result === "ok" && dialog.mode === "getpin") {
       try {
         response.pin = encodeURIComponent(pin)
+        if (save) response.save = true
       } catch (e) {
         // Lone surrogates can't be encoded as UTF-8.
         response = { result: "error", message: "PIN is not valid Unicode" }
@@ -72,7 +76,7 @@ Item {
 
   PinentryDialog {
     id: dialog
-    onFinished: function(result, pin) { root.finish(result, pin) }
+    onFinished: function(result, pin, save) { root.finish(result, pin, save) }
   }
 
   SocketServer {

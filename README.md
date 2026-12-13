@@ -32,7 +32,8 @@ gpg-agent ──Assuan (stdin/stdout)──▶ omapin (Rust)
 - **`omapin`** (`src/`) speaks the pinentry Assuan protocol to
   gpg-agent: `GETPIN` (with `SETREPEAT`), `CONFIRM` (incl.
   `--one-button`), `MESSAGE`, the `SET*` texts and labels, `SETTIMEOUT`,
-  `GETINFO`. For each prompt it sends the request over a connection to
+  `GETINFO`, and saved passphrases (see
+  [Saved passphrases](#saved-passphrases)). For each prompt it sends the request over a connection to
   the plugin's socket (checking that the peer runs as the same user) and
   relays the answer. The connection opened at startup to check that the
   plugin is up carries the first prompt; the plugin closes each connection
@@ -51,13 +52,40 @@ gpg-agent ──Assuan (stdin/stdout)──▶ omapin (Rust)
   program. If the shell goes away in the middle of a session, the pending
   prompt counts as cancelled.
 
+### Saved passphrases
+
+The dialog can save a key's passphrase in your keyring, and omapin then
+answers gpg-agent without asking. The option is off for every prompt until
+you turn it on (click it, or Tab and Space).
+
+- **Keyrings:** anything that provides the Secret Service
+  (`org.freedesktop.secrets`): GNOME Keyring, oo7, KWallet. omapin reaches it
+  through libsecret's `secret-tool`; `OMAPIN_SECRET_TOOL` picks another
+  program. Without a keyring, the dialog asks as usual.
+- **Shared with the stock pinentries:** entries are the same as
+  `pinentry-gnome3`'s, so each uses what the other saved.
+- **Wrong passphrases:** gpg-agent checks a key's passphrase before omapin
+  saves it. The exception is the last of its three tries: a wrong one can be
+  saved, makes the next operation fail once, and gpg-agent then deletes it.
+- **Smartcard PINs** are never saved: gpg-agent doesn't allow it.
+- **Forget one:** `secret-tool clear xdg:schema org.gnupg.Passphrase keygrip
+  n/<keygrip>` (`gpg -K --with-keygrip` lists keygrips), or delete its
+  "GnuPG: n/…" entry in your keyring's app. gpg-agent keeps its own copy for
+  a while: `gpgconf --reload gpg-agent` drops it.
+- **Turn it off:** add `no-allow-external-cache` to
+  `~/.gnupg/gpg-agent.conf` and run `gpgconf --reload gpg-agent`. Do this if
+  your KWallet wallet is encrypted with GPG: opening the wallet would need the
+  passphrase that is looked up in it.
+
 ### Protocol between the two halves (v2)
 
-Request: `{"v":2,"type":"getpin"|"confirm"|"message","title","desc","prompt","error","ok","cancel","notok","repeat","repeatError","timeout"}`
+Request: `{"v":2,"type":"getpin"|"confirm"|"message","title","desc","prompt","error","ok","cancel","notok","repeat","repeatError","timeout","save"}`
 (empty fields are omitted; `repeat` is the second field's placeholder;
-`timeout` is in seconds, at most 86400).
+`timeout` is in seconds, at most 86400; `save` is the label of the option to
+save the passphrase, offered only when present).
 
-Response: `{"result":"ok"|"cancel"|"notok"|"timeout"|"busy"|"error","pin"?,"message"?}`.
+Response: `{"result":"ok"|"cancel"|"notok"|"timeout"|"busy"|"error","pin"?,"message"?,"save"?}`.
+`save` is `true` when the user turned that option on.
 `pin` is the UTF-8 PIN, percent-encoded (`encodeURIComponent`). The binary
 therefore parses it without any JSON unescaping, which would leave
 unwiped copies. The plugin refuses requests from any other protocol
@@ -75,6 +103,9 @@ vulnerability. In short:
   a zeroized buffer: the socket read buffer, the decoded PIN and the
   encoded `D` lines. It writes to gpg-agent unbuffered, so no stdio buffer
   keeps the PIN.
+- **Saved passphrases:** only when you ask. They go to `secret-tool` over
+  pipes, never as arguments. Once saved, any program running as you can read
+  them while the keyring is unlocked.
 - **Socket:** it lives in the user's 0700 runtime directory, and the
   binary checks that the listening peer runs as the same user.
 - **Displayed text:** texts from gpg-agent are stripped of control

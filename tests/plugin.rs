@@ -121,6 +121,15 @@ fn plugin_protocol() {
     assert_eq!(r["result"], "timeout");
     assert!(r.get("pin").is_none(), "no PIN without an OK");
 
+    // Offering to save the passphrase draws the option and, unless the user
+    // says so, the answer doesn't mention it.
+    let r = ask(
+        &socket,
+        "{\"v\":2,\"type\":\"getpin\",\"save\":\"Save\",\"timeout\":1}\n",
+    );
+    assert_eq!(r["result"], "timeout");
+    assert!(r.get("save").is_none());
+
     // One dialog at a time.
     let first = send(&socket, b"{\"v\":2,\"type\":\"message\",\"timeout\":2}\n");
     thread::sleep(Duration::from_millis(300));

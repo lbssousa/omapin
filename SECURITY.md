@@ -41,6 +41,13 @@ one of a limited number of tries.
   and the JavaScript heap, which can't be wiped. The fields are cleared
   right after answering. This is the same exposure as the shell's polkit
   dialog.
+- **Saved passphrases.** Saving is the user's choice, off by default. From
+  then on the keyring protects the passphrase: any process of the same user
+  can read it while the keyring is unlocked. `secret-tool` and the keyring
+  don't lock their memory like omapin does, so a saved passphrase may reach
+  swap.
+- **A hung keyring.** gpg-agent waits while the keyring looks up or saves a
+  passphrase, which may mean the user unlocking it.
 - **A hung shell.** With no `SETTIMEOUT`, a shell that accepts the
   connection but never answers keeps the pinentry waiting. gpg-agent (or
   the user, with Ctrl-C) can still cancel it.
@@ -52,6 +59,9 @@ one of a limited number of tries.
 - `mlockall`, non-dumpable process (no core dumps, no same-uid ptrace).
 - Zeroized buffers for every copy of the PIN in the binary, and
   unbuffered writes to gpg-agent.
+- Passphrases are saved only when gpg-agent allows it and the user asks, after
+  gpg-agent is done with them. They reach `secret-tool` over pipes, never in
+  arguments or logs, and it can't dump core.
 - The PIN travels percent-encoded, so it's never JSON-unescaped into
   scratch memory. Protocol versioning makes mismatched halves fail closed.
 - Display texts are stripped of control characters and bidirectional

@@ -86,8 +86,14 @@ fn fake_dialog(answers: Vec<Answer>) -> FakeDialog {
 }
 
 fn run_with(socket: &Path, script: &[u8]) -> Output {
+    // Never the real secret-tool: tests must not touch the user's keyring.
+    run_with_keyring(socket, Path::new("/nonexistent/secret-tool"), script)
+}
+
+fn run_with_keyring(socket: &Path, secret_tool: &Path, script: &[u8]) -> Output {
     let mut child = Command::new(BIN)
         .env("OMAPIN_SOCKET", socket)
+        .env("OMAPIN_SECRET_TOOL", secret_tool)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -423,4 +429,246 @@ fn never_prints_anything_but_protocol_lines() {
         1,
         "the PIN appears once, in its D line"
     );
+}
+
+/// A fake secret-tool: logs its arguments, one call per line, keeps what it's
+/// given to store, and runs `body` (shell) to answer.
+struct FakeKeyring {
+    dir: tempfile::TempDir,
+}
+
+const FOUND: &str = r#"[ "$1" = lookup ] && printf 's\303\251 %%cret'; exit 0"#;
+const NOT_FOUND: &str = r#"[ "$1" = store ]"#;
+const BROKEN: &str = "echo 'secret-tool: Cannot autolaunch D-Bus' >&2; exit 1";
+
+fn fake_keyring(body: &str) -> FakeKeyring {
+    let dir = tempfile::tempdir().unwrap();
+    let tool = dir.path().join("secret-tool");
+    let home = dir.path().display();
+    let script = format!(
+        "#!/bin/sh\necho \"$*\" >> '{home}/calls'\n\
+         [ \"$1\" = store ] && cat > '{home}/stored'\n{body}\n"
+    );
+    // Written by another process: a file this one has open for writing can be
+    // inherited by a test forking at that moment, and then it can't run
+    // ("text file busy").
+    let mut writer = Command::new("/bin/sh")
+        .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
+        .arg(&tool)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = writer.stdin.take().unwrap();
+    input.write_all(script.as_bytes()).unwrap();
+    drop(input);
+    assert!(writer.wait().unwrap().success());
+    FakeKeyring { dir }
+}
+
+impl FakeKeyring {
+    fn run(&self, dialog: &FakeDialog, script: &str) -> Vec<String> {
+        let out = run_with_keyring(
+            &dialog.socket,
+            &self.dir.path().join("secret-tool"),
+            script.as_bytes(),
+        );
+        assert!(out.status.success());
+        let text = String::from_utf8(out.stdout).unwrap();
+        text.lines().skip(1).map(str::to_string).collect()
+    }
+
+    fn calls(&self) -> Vec<String> {
+        std::fs::read_to_string(self.dir.path().join("calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn stored(&self) -> Option<String> {
+        std::fs::read_to_string(self.dir.path().join("stored")).ok()
+    }
+}
+
+const ALLOW: &str = "OPTION allow-external-password-cache\n";
+const KEY: &str = "SETKEYINFO n/ABCDEF\n";
+const LOOKUP: &str = "lookup xdg:schema org.gnupg.Passphrase keygrip n/ABCDEF";
+const SAVE_REPLY: &str = r#"{"result":"ok","pin":"hunter%202","save":true}"#;
+
+#[test]
+fn a_saved_passphrase_answers_without_a_dialog() {
+    let dialog = fake_dialog(vec![]);
+    let keyring = fake_keyring(FOUND);
+    let lines = keyring.run(&dialog, &format!("{ALLOW}{KEY}GETPIN\nBYE\n"));
+    assert_eq!(lines[2], "S PASSWORD_FROM_CACHE");
+    assert_eq!(decode_data(&lines), "sé %cret".as_bytes());
+    assert_eq!(lines[4], "OK");
+    assert!(dialog.requests.try_recv().is_err(), "no dialog");
+    assert_eq!(keyring.calls(), [LOOKUP], "and nothing saved again");
+}
+
+#[test]
+fn a_wrong_saved_passphrase_is_tried_once() {
+    let dialog = fake_dialog(vec![line(SAVE_REPLY), pin_reply("x")]);
+    let keyring = fake_keyring(FOUND);
+    // The last GETPIN has no error, so only the once-per-session rule
+    // keeps it from being answered by the keyring.
+    let script = format!("{ALLOW}{KEY}GETPIN\nSETERROR Bad\nGETPIN\nGETPIN\n");
+    let lines = keyring.run(&dialog, &script);
+    let cached = lines.iter().filter(|l| *l == "S PASSWORD_FROM_CACHE");
+    assert_eq!(cached.count(), 1);
+    assert_eq!(keyring.calls(), [LOOKUP]);
+    let request = dialog.requests.recv().unwrap();
+    assert_eq!(request["error"], "Bad");
+    assert_eq!(request["save"], "Save in password manager");
+}
+
+#[test]
+fn the_keyring_is_left_alone_unless_allowed() {
+    for setup in [
+        KEY.to_string(),
+        ALLOW.to_string(),
+        format!("{ALLOW}SETKEYINFO --clear\n"),
+        format!("{ALLOW}SETKEYINFO --label=x\n"),
+        format!("{ALLOW}{KEY}RESET\n"),
+    ] {
+        // Even a dialog that says "save" without being asked changes nothing.
+        let dialog = fake_dialog(vec![line(SAVE_REPLY)]);
+        let keyring = fake_keyring(FOUND);
+        let lines = keyring.run(&dialog, &format!("{setup}GETPIN\nBYE\n"));
+        assert_eq!(decode_data(&lines), b"hunter 2", "{setup:?}");
+        assert!(dialog.requests.recv().unwrap().get("save").is_none());
+        assert!(keyring.calls().is_empty(), "{setup:?}");
+    }
+}
+
+#[test]
+fn an_error_or_a_new_passphrase_skips_the_lookup() {
+    for setup in ["SETERROR Bad\n", "SETREPEAT Again\n"] {
+        let dialog = fake_dialog(vec![pin_reply("x")]);
+        let keyring = fake_keyring(FOUND);
+        keyring.run(&dialog, &format!("{ALLOW}{KEY}{setup}GETPIN\nBYE\n"));
+        assert!(dialog.requests.recv().unwrap().get("save").is_some());
+        assert!(keyring.calls().is_empty(), "{setup:?}");
+    }
+}
+
+#[test]
+fn saves_when_the_session_ends_well() {
+    let dialog = fake_dialog(vec![line(SAVE_REPLY)]);
+    let keyring = fake_keyring(NOT_FOUND);
+    let label = "OPTION default-pwmngr=_Salvar no chaveiro\n";
+    keyring.run(&dialog, &format!("{ALLOW}{label}{KEY}GETPIN\nBYE\n"));
+    assert_eq!(
+        dialog.requests.recv().unwrap()["save"],
+        "Salvar no chaveiro"
+    );
+    assert_eq!(
+        keyring.calls(),
+        [
+            LOOKUP,
+            "store --label=GnuPG: n/ABCDEF --collection=default xdg:schema \
+             org.gnupg.Passphrase stored-by GnuPG Pinentry keygrip n/ABCDEF",
+        ]
+    );
+    assert_eq!(keyring.stored().as_deref(), Some("hunter 2"));
+}
+
+#[test]
+fn saves_only_the_last_passphrase_and_only_if_still_asked_to() {
+    let right = r#"{"result":"ok","pin":"right","save":true}"#;
+    let cancel = r#"{"result":"cancel"}"#;
+    let retry = "GETPIN\nSETERROR Bad\nGETPIN\nBYE\n";
+    for (answers, script, stored) in [
+        (vec![line(SAVE_REPLY), line(right)], retry, Some("right")),
+        (vec![line(SAVE_REPLY), pin_reply("right")], retry, None),
+        (vec![line(SAVE_REPLY), line(cancel)], retry, None),
+        (vec![pin_reply("x")], "GETPIN\nBYE\n", None),
+        (
+            vec![line(r#"{"result":"ok","pin":"","save":true}"#)],
+            "GETPIN\nBYE\n",
+            None,
+        ),
+        (vec![line(SAVE_REPLY)], "GETPIN\nRESET\nBYE\n", None),
+        // gpg-agent went away without a goodbye.
+        (vec![line(SAVE_REPLY)], "GETPIN\n", None),
+    ] {
+        let dialog = fake_dialog(answers);
+        let keyring = fake_keyring(NOT_FOUND);
+        keyring.run(&dialog, &format!("{ALLOW}{KEY}{script}"));
+        assert_eq!(keyring.stored().as_deref(), stored, "{script:?}");
+    }
+}
+
+#[test]
+fn a_broken_keyring_never_gets_in_the_way() {
+    let keyring = fake_keyring(BROKEN);
+    let broken = keyring.dir.path().join("secret-tool");
+    for (tool, calls) in [
+        (broken.as_path(), 1),
+        (Path::new("/nonexistent/secret-tool"), 0),
+    ] {
+        let dialog = fake_dialog(vec![line(SAVE_REPLY)]);
+        let script = format!("{ALLOW}{KEY}GETPIN\nBYE\n");
+        let before = keyring.calls().len();
+        let out = run_with_keyring(&dialog.socket, tool, script.as_bytes());
+        assert!(out.status.success());
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(text.contains("\nD hunter 2\nOK\n"), "{text}");
+        let request = dialog.requests.recv().unwrap();
+        assert!(request.get("save").is_none(), "no longer offered");
+        assert_eq!(keyring.calls().len() - before, calls);
+        let log = String::from_utf8(out.stderr).unwrap();
+        assert!(log.contains("in the keyring"), "{log}");
+    }
+}
+
+#[test]
+fn a_failed_save_keeps_the_passphrase_out_of_the_log() {
+    let dialog = fake_dialog(vec![line(SAVE_REPLY)]);
+    let keyring = fake_keyring("[ \"$1\" = lookup ] && exit 1; echo locked >&2; exit 1");
+    let out = run_with_keyring(
+        &dialog.socket,
+        &keyring.dir.path().join("secret-tool"),
+        format!("{ALLOW}{KEY}GETPIN\nBYE\n").as_bytes(),
+    );
+    assert!(out.status.success());
+    let log = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        log.contains("couldn't save") && log.contains("locked"),
+        "{log}"
+    );
+    assert!(!log.contains("hunter"));
+    assert!(!keyring.calls().join("\n").contains("hunter"));
+}
+
+#[test]
+fn an_oversized_saved_passphrase_is_ignored() {
+    let dialog = fake_dialog(vec![pin_reply("typed")]);
+    let keyring = fake_keyring("head -c 100000 /dev/zero | tr '\\0' x");
+    let lines = keyring.run(&dialog, &format!("{ALLOW}{KEY}GETPIN\nBYE\n"));
+    assert_eq!(decode_data(&lines), b"typed");
+}
+
+#[test]
+fn clearpassphrase_removes_the_saved_one() {
+    let dialog = fake_dialog(vec![]);
+    for (body, arg, reply) in [
+        ("exit 0", "n/ABCDEF", "OK"),
+        ("exit 1", "n/ABCDEF", "ERR 83886135 No saved passphrase"),
+        (BROKEN, "n/ABCDEF", "ERR 83886081 Keyring error:"),
+        ("exit 0", "nonsense", "ERR 83886135 Invalid key"),
+    ] {
+        let keyring = fake_keyring(body);
+        let lines = keyring.run(&dialog, &format!("CLEARPASSPHRASE {arg}\n"));
+        assert!(lines[0].starts_with(reply), "{lines:?}");
+        if arg == "nonsense" {
+            assert!(keyring.calls().is_empty());
+        } else {
+            assert_eq!(
+                keyring.calls(),
+                ["clear xdg:schema org.gnupg.Passphrase keygrip n/ABCDEF"]
+            );
+        }
+    }
 }

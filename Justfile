@@ -46,8 +46,8 @@ dev:
 
 # Ask for a PIN through the `just dev` instance and print the Assuan reply.
 try: build
-    printf 'SETTITLE omapin\nSETDESC Please enter the PIN%%0Ato unlock the card\nSETPROMPT PIN:\nSETERROR Bad PIN (2 tries left)\nGETPIN\nBYE\n' \
-      | OMAPIN_SOCKET={{dev_socket}} target/debug/omapin
+    printf 'SETTITLE omapin\nSETDESC Please enter the PIN%%0Ato unlock the card\nSETPROMPT PIN:\nSETERROR Bad PIN (2 tries left)\nOPTION allow-external-password-cache\nSETKEYINFO n/omapin-try\nGETPIN\nBYE\n' \
+      | OMAPIN_SECRET_TOOL=/bin/true OMAPIN_SOCKET={{dev_socket}} target/debug/omapin
 
 # Load this checkout's plugin in the real shell (restarts omarchy-shell: a
 # keepLoaded service survives plugin hot-reloads).

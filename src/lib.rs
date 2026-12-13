@@ -5,6 +5,7 @@
 
 pub mod assuan;
 pub mod fallback;
+pub mod keyring;
 pub mod request;
 pub mod secret;
 pub mod session;

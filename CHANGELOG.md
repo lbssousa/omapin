@@ -8,7 +8,22 @@ were never tagged.
 
 ## [Unreleased]
 
+### Added
+- The dialog can save a key's passphrase in your keyring (GNOME Keyring, oo7,
+  KWallet or any other Secret Service), and omapin then answers without
+  asking. It's off until you turn it on in the prompt, and it uses the same
+  entries as `pinentry-gnome3`: passphrases saved there now work here too,
+  without a prompt. `no-allow-external-cache` in `gpg-agent.conf` turns it
+  off. Needs both the new binary, which now depends on `libsecret`, and the
+  new plugin; with only one of them updated, the option doesn't show.
+- `CLEARPASSPHRASE` removes the saved passphrase, as gpg-agent asks when it
+  turns out wrong.
+- Tab and Shift+Tab move between the dialog's fields and the option.
+
 ### Fixed
+- The theme's colours are read as `Commons.Color`, as Omarchy's own plugins
+  do since Qt 6.12, whose own `Color` can hide the shell's. The dialog came up
+  black in `just dev`.
 - The NixOS module no longer replaces what is already at
   `~/.config/omarchy/plugins/<id>`. Its `L+` tmpfiles rule removed an
   existing checkout, with any local files or edits, to put its link there.
