@@ -13,7 +13,7 @@ build:
 # Unit + integration tests, formatting and clippy.
 test:
     cargo test --locked
-    node --test tests/field-editor.test.mjs
+    node --test tests/field-editor.test.mjs tests/pinentry-text.test.mjs
     cargo fmt --check
     cargo clippy --all-targets --locked -- -D warnings
 
@@ -34,14 +34,18 @@ fuzz target="assuan_session" secs="60":
 # socket, so QML edits only need this restarted — not omarchy-shell. The
 # instance's folder is built in a temporary directory from dev/shell.qml, the
 # plugin's QML and the shell's Commons and Ui: plugins may not carry symlinks.
-dev:
+dev language="":
     #!/usr/bin/env bash
     set -eu
     dir=$(mktemp -d)
     trap 'rm -rf "$dir"' EXIT
-    for f in *.qml *.js; do ln -s "$PWD/$f" "$dir/$f"; done
+    for f in *.qml *.js i18n; do ln -s "$PWD/$f" "$dir/$f"; done
     ln -s /usr/share/omarchy/shell/Commons /usr/share/omarchy/shell/Ui "$dir/"
     cp dev/shell.qml "$dir/shell.qml"
+    if [ -n "{{language}}" ]; then
+      export OMARCHY_LANGUAGE_FILE="$dir/language"
+      echo "{{language}}" > "$OMARCHY_LANGUAGE_FILE"
+    fi
     OMAPIN_SOCKET={{dev_socket}} quickshell -p "$dir"
 
 # Ask for a PIN through the `just dev` instance and print the Assuan reply.

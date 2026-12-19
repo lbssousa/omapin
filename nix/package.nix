@@ -25,6 +25,8 @@ rustPlatform.buildRustPackage {
       ../PinentryDialog.qml
       ../PinentryService.qml
       ../FieldEditor.js
+      ../PinentryText.js
+      ../i18n
     ];
   };
 
@@ -41,7 +43,8 @@ rustPlatform.buildRustPackage {
   '';
 
   postInstall = ''
-    install -Dm644 -t $out/share/omapin/plugin manifest.json PinentryDialog.qml PinentryService.qml FieldEditor.js
+    install -Dm644 -t $out/share/omapin/plugin manifest.json PinentryDialog.qml PinentryService.qml FieldEditor.js PinentryText.js
+    cp -r i18n $out/share/omapin/plugin/
   '';
 
   meta = {
