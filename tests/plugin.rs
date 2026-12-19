@@ -33,9 +33,11 @@ fn instance_dir() -> tempfile::TempDir {
         "PinentryService.qml",
         "PinentryDialog.qml",
         "FieldEditor.js",
+        "PinentryText.js",
     ] {
         symlink(root.join(name), dir.path().join(name)).unwrap();
     }
+    symlink(root.join("i18n"), dir.path().join("i18n")).unwrap();
     for module in ["Commons", "Ui"] {
         symlink(
             Path::new("/usr/share/omarchy/shell").join(module),

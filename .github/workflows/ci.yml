@@ -32,6 +32,7 @@ jobs:
       - name: Tests
         run: cargo test --locked
 
-      # The dialog fields' typing (FieldEditor.js), outside Qt.
-      - name: QML field editor tests
-        run: node --test tests/field-editor.test.mjs
+      # The dialog's JavaScript outside Qt: its fields' typing
+      # (FieldEditor.js) and what its title pill shows (PinentryText.js).
+      - name: QML JavaScript tests
+        run: node --test tests/field-editor.test.mjs tests/pinentry-text.test.mjs
