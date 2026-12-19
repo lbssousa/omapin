@@ -8,6 +8,8 @@ were never tagged.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-19
+
 ### Changed
 - Every dialog is laid out like the shell's polkit agent, as in omaskpass
   0.6.0. gpg-agent's description moves out of the card into the title pill:
@@ -231,7 +233,8 @@ externally.
   shell it falls back to pinentry-gnome3 or pinentry-curses.
 - Arch package (`packaging/PKGBUILD`).
 
-[Unreleased]: https://github.com/lbssousa/omapin/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/lbssousa/omapin/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/lbssousa/omapin/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/lbssousa/omapin/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/lbssousa/omapin/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/lbssousa/omapin/compare/v0.4.1...v0.4.2
