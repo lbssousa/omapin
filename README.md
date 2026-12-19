@@ -53,7 +53,11 @@ gpg-agent ──Assuan (stdin/stdout)──▶ omapin (Rust)
   language and are shown as they are. The card holds one row:
   - a field (with a second one when gpg-agent asks for the passphrase
     twice, and "Save in keyring" under them when it can be saved), with
-    Cancel under the card once the pointer moves;
+    Cancel under the card once the pointer moves. An eye at the field's end
+    shows what's typed (click it, or Tab to it and press Space): the
+    protocol never says whether a prompt asks for a secret, and a program
+    that calls the pinentry itself may ask for a one-time code. Every
+    prompt starts hidden;
   - for a confirmation, gpg-agent's buttons. Cancel has the focus, so
     Enter never confirms by itself: click OK, or Tab to it;
   - for a message, an information glyph, with OK under it.

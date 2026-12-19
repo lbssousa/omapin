@@ -36,6 +36,12 @@ Item {
   // prompt: saving is asked for. The label is the plugin's own.
   property bool offerSave: false
   property bool saveChecked: false
+  // What's typed shows in clear. The protocol never says whether a GETPIN
+  // asks for a secret: gpg-agent's always do, but a program calling the
+  // pinentry itself may ask for a one-time code or a name. So, like the
+  // stock pinentries, the field offers to show what's typed, and every
+  // request starts hidden.
+  property bool revealed: false
 
   property bool shown: false
   property bool closing: false
@@ -76,7 +82,7 @@ Item {
   readonly property int maxCardWidth: Math.max(Style.space(260), panel.width - Style.gapsOut * 2)
   // A field or a choice is polkit's width, widened (up to 420) when a
   // placeholder or the buttons need it; a glyph, a square.
-  readonly property int fieldWidth: Math.min(Style.space(420), Style.space(48)
+  readonly property int fieldWidth: Math.min(Style.space(420), Style.space(48) + revealButton.width + Style.space(14)
     + Math.ceil(Math.max(placeholderMetrics.advanceWidth, repeatMetrics.advanceWidth)) + card.contentLeftInset + card.contentRightInset)
   readonly property int choiceWidth: Math.min(Style.space(420), Style.space(40) + Math.ceil(choiceButtons.implicitWidth) + card.contentLeftInset + card.contentRightInset)
   readonly property int cardWidth: glyphCard ? cardHeight
@@ -117,6 +123,7 @@ Item {
     // Capped at one day, like the client does: Timer.interval is an int.
     timeout = Math.min(86400, Math.max(0, Math.floor(Number(req.timeout) || 0)))
     offerSave = String(req.save || "") !== ""
+    revealed = false
     localError = ""
     clearInputs()
     hideCancel()
@@ -145,6 +152,7 @@ Item {
     pinField.input.text = ""
     repeatField.input.text = ""
     saveChecked = false
+    revealed = false
   }
 
   function hideCancel() {
@@ -152,10 +160,12 @@ Item {
     pointerGate.reset()
   }
 
-  // Tab and Shift+Tab, among the fields and the save option.
+  // Tab and Shift+Tab, among the fields, the show button and the save
+  // option.
   function moveFocus(step) {
     var stops = [pinField.input]
     if (repeatRow.visible) stops.push(repeatField.input)
+    stops.push(revealButton)
     if (saveRow.visible) stops.push(saveRow)
     var at = stops.findIndex(function(item) { return item.activeFocus })
     stops[(at + step + stops.length) % stops.length].forceActiveFocus()
@@ -186,7 +196,7 @@ Item {
       if (!okButton.activeFocus && !notokButton.activeFocus && !cancelButton.activeFocus) cancelButton.forceActiveFocus()
     } else if (!wantsPin) keyCatcher.forceActiveFocus()
     else if (repeatPrompt && pinField.input.text.length > 0 && repeatField.input.text.length === 0 && localError) repeatField.input.forceActiveFocus()
-    else if (!pinField.input.activeFocus && !repeatField.input.activeFocus && !saveRow.activeFocus) pinField.input.forceActiveFocus()
+    else if (!pinField.input.activeFocus && !repeatField.input.activeFocus && !revealButton.activeFocus && !saveRow.activeFocus) pinField.input.forceActiveFocus()
   }
 
   function triggerFailureFeedback() {
@@ -252,7 +262,7 @@ Item {
       selectedTextColor: root.foreground
       font.family: root.fontFamily
       font.pixelSize: Style.font.iconLarge
-      echoMode: TextInput.Password
+      echoMode: root.revealed ? TextInput.Normal : TextInput.Password
       passwordCharacter: "•"
       inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
       color: root.errorFlash ? root.textError : root.foreground
@@ -441,11 +451,40 @@ Item {
 
             PinField {
               id: pinField
-              width: parent.width - Style.space(40)
+              width: parent.width - Style.space(54) - revealButton.width
               placeholder: root.prompt || strings.t("omapin.enterPassphrase", "Enter passphrase")
               onAccepted: {
                 if (root.repeatPrompt && repeatField.input.text.length === 0) repeatField.input.forceActiveFocus()
                 else root.respond("ok")
+              }
+            }
+
+            // Shows what's typed in both fields, as the network panel's
+            // password field does. A click leaves the focus in the field,
+            // so typing goes on; Tab reaches it from the keyboard.
+            PanelActionButton {
+              id: revealButton
+              anchors.verticalCenter: parent.verticalCenter
+              iconText: root.revealed ? "\udb80\ude09" : "\udb80\ude08"
+              tooltipText: root.revealed ? I18n.t("network.hidePassword", "Hide password") : I18n.t("network.showPassword", "Show password")
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              hasCursor: activeFocus
+              onClicked: root.revealed = !root.revealed
+
+              // As on the save option, Space toggles and Enter answers. The
+              // button's own Space and Enter handlers take these keys first
+              // (and act only when it's focusable, which would let a click
+              // take the focus from the field).
+              Keys.onSpacePressed: root.revealed = !root.revealed
+              Keys.onReturnPressed: root.respond("ok")
+              Keys.onEnterPressed: root.respond("ok")
+              Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Escape) root.respond("cancel")
+                else if (event.key === Qt.Key_Tab) root.moveFocus(1)
+                else if (event.key === Qt.Key_Backtab) root.moveFocus(-1)
+                else return
+                event.accepted = true
               }
             }
           }
@@ -461,7 +500,7 @@ Item {
 
             PinField {
               id: repeatField
-              width: parent.width - Style.space(40)
+              width: pinField.width
               placeholder: root.repeatPrompt
               onAccepted: root.respond("ok")
             }

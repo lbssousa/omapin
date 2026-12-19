@@ -18,6 +18,10 @@ were never tagged.
   buttons for a confirmation, or an information glyph for a message. Cancel
   shows under a field's card once the pointer moves, and a message's OK under
   its card. Right-to-left languages mirror the dialog.
+- The passphrase field can show what's typed, like the stock pinentries: an
+  eye at its end (click it, or Tab to it and press Space) shows both fields
+  in clear, for a program that calls the pinentry itself to ask for a
+  one-time code, say. Every prompt starts hidden.
 - Enter no longer confirms a confirmation by itself (a key's use by ssh, for
   example): Cancel has the focus, and OK takes a click, or Tab and Enter.
 - The option to save a passphrase reads "Save in keyring", translated into the
