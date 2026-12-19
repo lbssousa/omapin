@@ -8,6 +8,22 @@ were never tagged.
 
 ## [Unreleased]
 
+### Changed
+- Every dialog is laid out like the shell's polkit agent, as in omaskpass
+  0.6.0. gpg-agent's description moves out of the card into the title pill:
+  its first sentence heads, and its other lines (the key's user ID and ID, the
+  card's number and holder) follow dimmer, under gpg-agent's error in red,
+  which stays while the prompt is open. The card holds one row: a field (or
+  two, for a new passphrase, with "Save in keyring" under them), gpg-agent's
+  buttons for a confirmation, or an information glyph for a message. Cancel
+  shows under a field's card once the pointer moves, and a message's OK under
+  its card. Right-to-left languages mirror the dialog.
+- Enter no longer confirms a confirmation by itself (a key's use by ssh, for
+  example): Cancel has the focus, and OK takes a click, or Tab and Enter.
+- The option to save a passphrase reads "Save in keyring", translated into the
+  shell's language (50 languages), instead of gpg-agent's "Save in password
+  manager". Only the plugin changed: the binary and the protocol are the same.
+
 ### Fixed
 - The NixOS module's link service no longer loses a race with whoever changes
   `~/.config/omarchy/plugins/<id>` at the same moment. It doesn't make its

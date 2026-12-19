@@ -45,6 +45,18 @@ gpg-agent ──Assuan (stdin/stdout)──▶ omapin (Rust)
   styles. One request is served at a time; a second one gets `busy`. A
   client that disconnects (gpg-agent killing the pinentry, for example)
   closes its dialog.
+- **The dialog** is laid out like the polkit agent's. gpg-agent's
+  description goes in a title pill over the card: its first sentence heads,
+  and its other lines (the key's user ID and ID, the card's number and
+  holder) follow dimmer, under gpg-agent's error in red (a wrong PIN and the
+  tries left) when there is one. These texts come from gpg-agent in your
+  language and are shown as they are. The card holds one row:
+  - a field (with a second one when gpg-agent asks for the passphrase
+    twice, and "Save in keyring" under them when it can be saved), with
+    Cancel under the card once the pointer moves;
+  - for a confirmation, gpg-agent's buttons. Cancel has the focus, so
+    Enter never confirms by itself: click OK, or Tab to it;
+  - for a message, an information glyph, with OK under it.
 - **Fallback:** if there's no Wayland session or the plugin isn't
   listening when the pinentry starts, it `exec`s `pinentry-gnome3` (or
   `pinentry-curses` without a display) with the same arguments, before
@@ -56,7 +68,8 @@ gpg-agent ──Assuan (stdin/stdout)──▶ omapin (Rust)
 
 The dialog can save a key's passphrase in your keyring, and omapin then
 answers gpg-agent without asking. The option is off for every prompt until
-you turn it on (click it, or Tab and Space).
+you turn it on (click it, or Tab and Space). The option reads "Save in
+keyring", in the shell's language, whatever gpg-agent calls it.
 
 - **Keyrings:** anything that provides the Secret Service
   (`org.freedesktop.secrets`): GNOME Keyring, oo7, KWallet. omapin reaches it
@@ -81,8 +94,9 @@ you turn it on (click it, or Tab and Space).
 
 Request: `{"v":2,"type":"getpin"|"confirm"|"message","title","desc","prompt","error","ok","cancel","notok","repeat","repeatError","timeout","save"}`
 (empty fields are omitted; `repeat` is the second field's placeholder;
-`timeout` is in seconds, at most 86400; `save` is the label of the option to
-save the passphrase, offered only when present).
+`timeout` is in seconds, at most 86400; `save`, when present, offers to save
+the passphrase. The plugin uses its own label for that option and ignores
+the text).
 
 Response: `{"result":"ok"|"cancel"|"notok"|"timeout"|"busy"|"error","pin"?,"message"?,"save"?}`.
 `save` is `true` when the user turned that option on.
@@ -234,11 +248,11 @@ deployed: check it out and verify it against the maintainer's key
 
 | Recipe | What it does |
 |---|---|
-| `just test` | Unit tests, integration tests against a fake dialog, the fields' typing (`FieldEditor.js`, with Node), `cargo fmt --check` and clippy |
+| `just test` | Unit tests, integration tests against a fake dialog, the fields' typing (`FieldEditor.js`) and the title pill's lines (`PinentryText.js`), with Node, `cargo fmt --check` and clippy |
 | `just test-plugin` | Protocol tests against the real QML plugin in a throwaway Quickshell instance (needs the Wayland session; dialogs flash on screen) |
 | `just fuzz [target] [secs]` | Fuzzes the Assuan session, the dialog-reply parser or the `D`-line encoder with cargo-fuzz (needs nightly Rust and `cargo install cargo-fuzz`) |
-| `just dev` | Runs the dialog in a separate Quickshell instance on its own socket (from `dev/shell.qml`, built in a temporary folder that links the plugin's QML and the shell's `Commons`/`Ui`; the checkout carries no symlinks, which plugins may not have) |
-| `just try` | Sends a sample `GETPIN` through the `just dev` instance |
+| `just dev [language]` | Runs the dialog in a separate Quickshell instance on its own socket (from `dev/shell.qml`, built in a temporary folder that links the plugin's QML and the shell's `Commons`/`Ui`; the checkout carries no symlinks, which plugins may not have; `just dev ar` shows it in Arabic, for example) |
+| `just try [mode]` | Sends a sample request through the `just dev` instance: `getpin` (a card's PIN), `retry`, `repeat`, `save` (a key's passphrase), `confirm` or `message` |
 | `just link` | Loads this checkout's plugin in the real shell (restarts omarchy-shell) |
 | `just pkg` | Builds the Arch package |
 | `just nix` | Builds the Nix package into `./result` (runs the tests too) |
