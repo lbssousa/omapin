@@ -8,6 +8,15 @@ were never tagged.
 
 ## [Unreleased]
 
+### Security
+- A shown passphrase no longer reaches the clipboard. Showing it switched the
+  field to normal echo, where a selection (Shift with the arrow keys, Ctrl+A)
+  went to Wayland's primary clipboard without a copy, so a middle click in
+  another window pasted it. The field now stays masked, which Qt never copies
+  from, and the eye draws what's typed over it as plain text, which can't be
+  selected; Ctrl+C is swallowed as well. Reported in the marketplace review of
+  0.6.0 (omacom/omarchy-plugin-marketplace#18969).
+
 ## [0.6.0] - 2026-12-19
 
 ### Changed
