@@ -262,8 +262,15 @@ Item {
       selectedTextColor: root.foreground
       font.family: root.fontFamily
       font.pixelSize: Style.font.iconLarge
-      echoMode: root.revealed ? TextInput.Normal : TextInput.Password
+      // Masked even while revealed: Qt puts a selection on Wayland's primary
+      // clipboard, and Ctrl+C on the regular one, only from a Normal field
+      // (QQuickTextInputPrivate::copy). Shown, the secret is drawn by
+      // revealView below, a plain Text nothing can select.
+      echoMode: TextInput.Password
       passwordCharacter: "•"
+      // Still focused and still typing while revealed; only its bullets,
+      // cursor and selection give way to revealView's.
+      opacity: root.revealed ? 0 : 1
       inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
       color: root.errorFlash ? root.textError : root.foreground
       cursorVisible: activeFocus
@@ -287,9 +294,10 @@ Item {
           event.accepted = true
           return
         }
-        // Paste and cut do nothing in a read-only field; consumed here
-        // as well so no paste route is ever left to Qt.
-        if (event.matches(StandardKey.Paste) || event.matches(StandardKey.Cut)) {
+        // Paste and cut do nothing in a read-only field, nor copy in a
+        // masked one; consumed here as well so no clipboard route is ever
+        // left to Qt.
+        if (event.matches(StandardKey.Paste) || event.matches(StandardKey.Cut) || event.matches(StandardKey.Copy)) {
           event.accepted = true
           return
         }
@@ -307,6 +315,72 @@ Item {
           cursorPosition = r.cursor
           event.accepted = true
         }
+      }
+    }
+
+    // The revealed secret: a plain Text, which has no selection and so no
+    // clipboard path, with the field's cursor and selection drawn over it.
+    // Hidden from accessibility, as a password field's text is.
+    Item {
+      id: revealView
+      anchors.fill: parent
+      clip: true
+      visible: root.revealed
+      Accessible.ignored: true
+
+      readonly property real cursorWidth: Math.max(1, Style.space(2))
+      readonly property bool alignedRight: textInput.effectiveHorizontalAlignment === TextInput.AlignRight
+      property real scroll: 0
+      // Where the text starts: scrolled when it overflows, else at the
+      // side the field aligns to (the right in a mirrored language).
+      readonly property real origin: revealText.width + cursorWidth <= width
+          ? (alignedRight ? width - revealText.width - cursorWidth : 0)
+          : -scroll
+
+      function xAt(metrics) { return origin + metrics.advanceWidth }
+
+      // Scrolls as the field does: just enough to keep the cursor in view.
+      function follow() {
+        var room = width - cursorWidth
+        var max = Math.max(0, revealText.width - room)
+        var cx = beforeCursor.advanceWidth
+        var s = Math.min(Math.max(scroll, cx - room), cx, max)
+        scroll = Math.max(0, s)
+      }
+
+      TextMetrics { id: beforeCursor; font: revealText.font; text: textInput.text.substring(0, textInput.cursorPosition); onAdvanceWidthChanged: revealView.follow() }
+      TextMetrics { id: beforeSelection; font: revealText.font; text: textInput.text.substring(0, textInput.selectionStart) }
+      TextMetrics { id: throughSelection; font: revealText.font; text: textInput.text.substring(0, textInput.selectionEnd) }
+      onWidthChanged: follow()
+      onVisibleChanged: follow()
+
+      Rectangle {
+        x: revealView.xAt(beforeSelection)
+        width: revealView.xAt(throughSelection) - x
+        height: revealText.height
+        anchors.verticalCenter: parent.verticalCenter
+        color: textInput.selectionColor
+        visible: textInput.selectionStart !== textInput.selectionEnd
+      }
+
+      Text {
+        id: revealText
+        x: revealView.origin
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: textInput.text
+        color: textInput.color
+        font: textInput.font
+        onWidthChanged: revealView.follow()
+      }
+
+      Rectangle {
+        x: revealView.xAt(beforeCursor)
+        width: revealView.cursorWidth
+        height: Style.space(24)
+        anchors.verticalCenter: parent.verticalCenter
+        color: root.foreground
+        visible: textInput.activeFocus && textInput.text.length > 0
       }
     }
 
