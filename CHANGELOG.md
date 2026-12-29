@@ -8,14 +8,16 @@ were never tagged.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-27
+
 ### Security
 - A shown passphrase no longer reaches the clipboard. Showing it switched the
-  field to normal echo, where a selection (Shift with the arrow keys, Ctrl+A)
-  went to Wayland's primary clipboard without a copy, so a middle click in
-  another window pasted it. The field now stays masked, which Qt never copies
-  from, and the eye draws what's typed over it as plain text, which can't be
-  selected; Ctrl+C is swallowed as well. Reported in the marketplace review of
-  0.6.0 (omacom/omarchy-plugin-marketplace#18969).
+  field to normal echo, where Ctrl+C copied what was selected, and a selection
+  alone (Shift with the arrow keys, Ctrl+A) could go to Wayland's primary
+  clipboard, which a middle click in another window pastes. The field now stays
+  masked, which Qt never copies from, and the eye draws what's typed over it as
+  plain text, which can't be selected; Ctrl+C is swallowed as well. Reported in
+  the marketplace review of 0.6.0 (omacom/omarchy-plugin-marketplace#18969).
 
 ## [0.6.0] - 2026-12-19
 
@@ -242,7 +244,8 @@ externally.
   shell it falls back to pinentry-gnome3 or pinentry-curses.
 - Arch package (`packaging/PKGBUILD`).
 
-[Unreleased]: https://github.com/lbssousa/omapin/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/lbssousa/omapin/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/lbssousa/omapin/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/lbssousa/omapin/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/lbssousa/omapin/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/lbssousa/omapin/compare/v0.4.2...v0.4.3
